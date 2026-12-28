@@ -3,96 +3,155 @@ import UniformTypeIdentifiers
 import UIKit
 
 struct ContentView: View {
-    @State private var folderURL: URL?
-    @State private var files: [URL] = []
+    @State private var rootURL: URL
+    @State private var currentURL: URL
+    @State private var items: [URL] = []
     @State private var showFolderPicker = false
     @State private var showNewFileAlert = false
-    @State private var newFileName = ""
+    @State private var showNewFolderAlert = false
+    @State private var newItemName = ""
     @State private var errorMessage: String?
 
     private let bookmarkKey = "SavedFolderBookmark"
 
+    init() {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        _rootURL = State(initialValue: docs)
+        _currentURL = State(initialValue: docs)
+    }
+
     var body: some View {
         NavigationStack {
-            ZStack {
-                Color(uiColor: .systemBackground)
-                    .ignoresSafeArea()
-
-                if folderURL == nil {
-                    VStack(spacing: 20) {
-                        Image(systemName: "folder.badge.plus")
-                            .font(.system(size: 64))
-                            .foregroundColor(.accentColor)
-                        Text("尚未選擇小說資料夾")
-                            .font(.title3.bold())
-                        Text("請先選擇一個資料夾來存放你的 TXT 小說檔案")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                        Button("選擇資料夾") {
-                            showFolderPicker = true
+            VStack(spacing: 0) {
+                // 路徑顯示列
+                HStack(spacing: 8) {
+                    if currentURL != rootURL {
+                        Button {
+                            goUpOneLevel()
+                        } label: {
+                            Image(systemName: "arrow.up.left")
+                                .font(.caption.bold())
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
                     }
-                    .padding()
-                } else if files.isEmpty {
+                    Text(displayPath)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.head)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color(uiColor: .secondarySystemBackground))
+
+                Divider()
+
+                // 檔案與資料夾列表
+                if items.isEmpty {
                     VStack(spacing: 16) {
-                        Image(systemName: "doc.text")
-                            .font(.system(size: 56))
+                        Image(systemName: "folder")
+                            .font(.system(size: 52))
                             .foregroundColor(.secondary)
-                        Text("此資料夾目前沒有 TXT 檔案")
+                        Text("此資料夾目前是空的")
                             .font(.headline)
                             .foregroundColor(.secondary)
-                        Button("新增第一個章節") {
-                            newFileName = ""
-                            showNewFileAlert = true
+                        HStack(spacing: 12) {
+                            Button("新增資料夾") {
+                                newItemName = ""
+                                showNewFolderAlert = true
+                            }
+                            .buttonStyle(.bordered)
+
+                            Button("新增 TXT") {
+                                newItemName = ""
+                                showNewFileAlert = true
+                            }
+                            .buttonStyle(.borderedProminent)
                         }
-                        .buttonStyle(.borderedProminent)
                     }
-                    .padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List {
-                        ForEach(files, id: \.self) { fileURL in
-                            NavigationLink(destination: EditorView(fileURL: fileURL)) {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "doc.text")
-                                        .foregroundColor(.blue)
-                                        .font(.title3)
-                                    Text(fileURL.lastPathComponent)
-                                        .font(.body)
-                                        .lineLimit(1)
+                        ForEach(items, id: \.self) { url in
+                            if isDirectory(url) {
+                                Button {
+                                    currentURL = url
+                                    loadItems()
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "folder.fill")
+                                            .foregroundColor(.orange)
+                                            .font(.title3)
+                                        Text(url.lastPathComponent)
+                                            .foregroundColor(.primary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    .padding(.vertical, 4)
                                 }
-                                .padding(.vertical, 4)
+                            } else {
+                                NavigationLink(destination: EditorView(fileURL: url)) {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "doc.text")
+                                            .foregroundColor(.blue)
+                                            .font(.title3)
+                                        Text(url.lastPathComponent)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.vertical, 4)
+                                }
                             }
                         }
-                        .onDelete(perform: deleteFiles)
+                        .onDelete(perform: deleteItems)
                     }
                     .listStyle(.plain)
                     .refreshable {
-                        loadFiles()
+                        loadItems()
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(folderURL?.lastPathComponent ?? "小說記事本")
+            .navigationTitle(currentURL.lastPathComponent.isEmpty ? "小說記事本" : currentURL.lastPathComponent)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button {
-                        showFolderPicker = true
+                    Menu {
+                        Button {
+                            showFolderPicker = true
+                        } label: {
+                            Label("選擇外部資料夾", systemImage: "folder.badge.gearshape")
+                        }
+                        Button {
+                            useDefaultAppFolder()
+                        } label: {
+                            Label("回到 App 內建資料夾", systemImage: "house")
+                        }
                     } label: {
-                        Label("資料夾", systemImage: "folder")
+                        Image(systemName: "folder")
                     }
                 }
-                if folderURL != nil {
-                    ToolbarItem(placement: .navigationBarTrailing) {
+
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
                         Button {
-                            newFileName = ""
+                            newItemName = ""
                             showNewFileAlert = true
                         } label: {
-                            Image(systemName: "plus")
+                            Label("新增 TXT 檔案", systemImage: "doc.badge.plus")
                         }
+                        Button {
+                            newItemName = ""
+                            showNewFolderAlert = true
+                        } label: {
+                            Label("新增資料夾", systemImage: "folder.badge.plus")
+                        }
+                    } label: {
+                        Image(systemName: "plus")
                     }
                 }
             }
@@ -103,8 +162,13 @@ struct ContentView: View {
                 .ignoresSafeArea()
             }
             .alert("新增 TXT 檔案", isPresented: $showNewFileAlert) {
-                TextField("檔名（免打 .txt）", text: $newFileName)
+                TextField("檔名（免打 .txt）", text: $newItemName)
                 Button("建立") { createNewFile() }
+                Button("取消", role: .cancel) {}
+            }
+            .alert("新增資料夾", isPresented: $showNewFolderAlert) {
+                TextField("資料夾名稱", text: $newItemName)
+                Button("建立") { createNewFolder() }
                 Button("取消", role: .cancel) {}
             }
             .alert("提示", isPresented: Binding(
@@ -117,24 +181,47 @@ struct ContentView: View {
             }
             .onAppear {
                 restoreFolderBookmark()
+                loadItems()
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var displayPath: String {
+        let rootPath = rootURL.path
+        let currPath = currentURL.path
+        if currPath == rootPath {
+            return "根目錄：\(rootURL.lastPathComponent)"
+        }
+        let relative = currPath.replacingOccurrences(of: rootPath, with: "")
+        return "\(rootURL.lastPathComponent)\(relative)"
+    }
+
+    private func isDirectory(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+    }
+
+    private func goUpOneLevel() {
+        let parent = currentURL.deletingLastPathComponent()
+        if parent.path.hasPrefix(rootURL.path) {
+            currentURL = parent
+            loadItems()
+        }
+    }
+
+    private func useDefaultAppFolder() {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        UserDefaults.standard.removeObject(forKey: bookmarkKey)
+        rootURL = docs
+        currentURL = docs
+        loadItems()
     }
 
     private func handleFolderSelection(_ url: URL) {
-        if let oldURL = folderURL {
-            oldURL.stopAccessingSecurityScopedResource()
-        }
-        if url.startAccessingSecurityScopedResource() {
-            saveBookmark(for: url)
-            folderURL = url
-            loadFiles()
-        } else {
-            // 即使 startAccessing 回傳 false，部分本機資料夾仍可直接存取
-            folderURL = url
-            loadFiles()
-        }
+        _ = url.startAccessingSecurityScopedResource()
+        saveBookmark(for: url)
+        rootURL = url
+        currentURL = url
+        loadItems()
     }
 
     private func saveBookmark(for url: URL) {
@@ -148,8 +235,7 @@ struct ContentView: View {
     }
 
     private func restoreFolderBookmark() {
-        guard folderURL == nil,
-              let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
         var isStale = false
         if let url = try? URL(
             resolvingBookmarkData: data,
@@ -157,59 +243,77 @@ struct ContentView: View {
             relativeTo: nil,
             bookmarkDataIsStale: &isStale
         ) {
-            _ = url.startAccessingSecurityScopedResource()
-            folderURL = url
-            loadFiles()
+            if url.startAccessingSecurityScopedResource() {
+                rootURL = url
+                currentURL = url
+            }
         }
     }
 
-    private func loadFiles() {
-        guard let folderURL = folderURL else { return }
+    private func loadItems() {
         do {
             let contents = try FileManager.default.contentsOfDirectory(
-                at: folderURL,
-                includingPropertiesForKeys: nil,
+                at: currentURL,
+                includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles]
             )
-            files = contents
-                .filter { $0.pathExtension.lowercased() == "txt" }
-                .sorted {
-                    $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+            items = contents
+                .filter { isDirectory($0) || $0.pathExtension.lowercased() == "txt" }
+                .sorted { a, b in
+                    let dirA = isDirectory(a)
+                    let dirB = isDirectory(b)
+                    if dirA != dirB { return dirA && !dirB }
+                    return a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedAscending
                 }
         } catch {
-            errorMessage = "無法讀取資料夾：\(error.localizedDescription)"
+            errorMessage = "無法讀取資料夾：\(error.localizedDescription)\n（建議點左上角選「回到 App 內建資料夾」）"
         }
     }
 
     private func createNewFile() {
-        guard let folderURL = folderURL else { return }
-        let trimmed = newFileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = newItemName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let fileName = trimmed.lowercased().hasSuffix(".txt") ? trimmed : "\(trimmed).txt"
-        let newURL = folderURL.appendingPathComponent(fileName)
+        let newURL = currentURL.appendingPathComponent(fileName)
 
         if !FileManager.default.fileExists(atPath: newURL.path) {
             do {
                 try "".write(to: newURL, atomically: true, encoding: .utf8)
-                loadFiles()
+                loadItems()
             } catch {
-                errorMessage = "建立失敗：\(error.localizedDescription)"
+                errorMessage = "建立檔案失敗：\(error.localizedDescription)"
             }
         } else {
             errorMessage = "檔案已存在"
         }
     }
 
-    private func deleteFiles(at offsets: IndexSet) {
+    private func createNewFolder() {
+        let trimmed = newItemName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let newURL = currentURL.appendingPathComponent(trimmed)
+
+        if !FileManager.default.fileExists(atPath: newURL.path) {
+            do {
+                try FileManager.default.createDirectory(at: newURL, withIntermediateDirectories: true)
+                loadItems()
+            } catch {
+                errorMessage = "建立資料夾失敗：\(error.localizedDescription)"
+            }
+        } else {
+            errorMessage = "資料夾已存在"
+        }
+    }
+
+    private func deleteItems(at offsets: IndexSet) {
         for index in offsets {
-            let url = files[index]
+            let url = items[index]
             try? FileManager.default.removeItem(at: url)
         }
-        loadFiles()
+        loadItems()
     }
 }
 
-// MARK: - 穩定的 UIKit 資料夾選擇器
 struct FolderPicker: UIViewControllerRepresentable {
     var onPick: (URL) -> Void
 
@@ -229,20 +333,13 @@ struct FolderPicker: UIViewControllerRepresentable {
 
     class Coordinator: NSObject, UIDocumentPickerDelegate {
         let onPick: (URL) -> Void
-
-        init(onPick: @escaping (URL) -> Void) {
-            self.onPick = onPick
-        }
-
+        init(onPick: @escaping (URL) -> Void) { self.onPick = onPick }
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            if let url = urls.first {
-                onPick(url)
-            }
+            if let url = urls.first { onPick(url) }
         }
     }
 }
 
-// MARK: - 編輯器畫面
 struct EditorView: View {
     let fileURL: URL
 
@@ -255,7 +352,7 @@ struct EditorView: View {
     var body: some View {
         VStack(spacing: 0) {
             TextEditor(text: $text)
-                .font(.system(size: fontSize, design: .default))
+                .font(.system(size: fontSize))
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .scrollContentBackground(.hidden)
@@ -267,9 +364,7 @@ struct EditorView: View {
                             lastScale = value
                             fontSize = min(max(fontSize * delta, 12), 40)
                         }
-                        .onEnded { _ in
-                            lastScale = 1.0
-                        }
+                        .onEnded { _ in lastScale = 1.0 }
                 )
                 .onChange(of: text) { _ in
                     guard isLoaded else { return }
@@ -296,17 +391,11 @@ struct EditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button("A-") {
-                    fontSize = max(fontSize - 2, 12)
-                }
-                Button("A+") {
-                    fontSize = min(fontSize + 2, 40)
-                }
+                Button("A-") { fontSize = max(fontSize - 2, 12) }
+                Button("A+") { fontSize = min(fontSize + 2, 40) }
             }
         }
-        .onAppear {
-            loadFile()
-        }
+        .onAppear { loadFile() }
     }
 
     private func loadFile() {
