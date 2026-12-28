@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var showFolderPicker = false
     @State private var showNewFileAlert = false
     @State private var showNewFolderAlert = false
+    @State private var shareURL: URL? = nil
     @State private var newItemName = ""
     @State private var errorMessage: String?
 
@@ -28,24 +29,20 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if let currentTab = activeTab {
-                // 進入編輯器模式：上方只有一小段標籤列，左邊回首頁
+            if activeTab != nil {
                 EditorContainerView(
                     openTabs: $openTabs,
                     activeTab: $activeTab,
-                    onGoHome: {
-                        activeTab = nil
-                    },
-                    onCloseTab: { url in
-                        closeTab(url)
-                    }
+                    onGoHome: { activeTab = nil },
+                    onCloseTab: { url in closeTab(url) },
+                    onShare: { url in shareURL = url }
                 )
             } else {
-                // 首頁模式
                 homeView
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
         .sheet(isPresented: $showFolderPicker) {
             FolderPicker { url in
                 handleFolderSelection(url)
@@ -54,6 +51,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showSettings) {
             settingsSheet
+        }
+        .sheet(item: $shareURL) { url in
+            ShareSheet(items: [url])
         }
         .alert("新增 TXT 檔案", isPresented: $showNewFileAlert) {
             TextField("檔名（免打 .txt）", text: $newItemName)
@@ -80,11 +80,10 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 首頁畫面
+    // MARK: - 首頁畫面（改為 plain 滿版列表，橫向不留左右大邊距）
     private var homeView: some View {
         NavigationStack {
             List {
-                // 中間主要區塊：最近開啟過的檔案
                 Section(header: Text("最近開啟過的檔案")) {
                     if recentFiles.isEmpty {
                         Text("尚未開啟過任何 TXT 檔案")
@@ -92,32 +91,39 @@ struct ContentView: View {
                             .foregroundColor(.secondary)
                     } else {
                         ForEach(recentFiles, id: \.self) { url in
-                            Button {
-                                openFile(url)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "clock")
-                                        .foregroundColor(.orange)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(url.lastPathComponent)
-                                            .foregroundColor(.primary)
-                                            .lineLimit(1)
-                                        Text(url.deletingLastPathComponent().lastPathComponent)
-                                            .font(.caption2)
-                                            .foregroundColor(.secondary)
+                            HStack {
+                                Button {
+                                    openFile(url)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "clock")
+                                            .foregroundColor(.orange)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(url.lastPathComponent)
+                                                .foregroundColor(.primary)
+                                                .lineLimit(1)
+                                            Text(url.deletingLastPathComponent().lastPathComponent)
+                                                .font(.caption2)
+                                                .foregroundColor(.secondary)
+                                        }
+                                        Spacer()
                                     }
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
                                 }
-                                .padding(.vertical, 2)
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    shareURL = url
+                                } label: {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .foregroundColor(.blue)
+                                        .padding(.horizontal, 8)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
                 }
 
-                // 下方區塊：目前資料夾瀏覽
                 Section(header: HStack {
                     if currentURL != rootURL {
                         Button {
@@ -154,19 +160,28 @@ struct ContentView: View {
                                     }
                                 }
                             } else {
-                                Button {
-                                    openFile(url)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "doc.text")
-                                            .foregroundColor(.blue)
-                                        Text(url.lastPathComponent)
-                                            .foregroundColor(.primary)
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
+                                HStack {
+                                    Button {
+                                        openFile(url)
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "doc.text")
+                                                .foregroundColor(.blue)
+                                            Text(url.lastPathComponent)
+                                                .foregroundColor(.primary)
+                                            Spacer()
+                                        }
                                     }
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        shareURL = url
+                                    } label: {
+                                        Image(systemName: "square.and.arrow.up")
+                                            .foregroundColor(.blue)
+                                            .padding(.horizontal, 8)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -174,14 +189,13 @@ struct ContentView: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.plain)
             .refreshable {
                 loadItems()
             }
             .navigationTitle("小說記事本")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // 左上角：新增檔案 / 資料夾
                 ToolbarItem(placement: .navigationBarLeading) {
                     Menu {
                         Button {
@@ -201,7 +215,6 @@ struct ContentView: View {
                     }
                 }
 
-                // 右上角：設定（可調整程式資料夾）
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
                         showSettings = true
@@ -232,7 +245,7 @@ struct ContentView: View {
                             showFolderPicker = true
                         }
                     } label: {
-                        Label("變更程式資料夾", systemImage: "folder.badge.gearshape")
+                        Label("變更程式資料夾（如 iCloud 雲端硬碟）", systemImage: "folder.badge.gearshape")
                     }
                     Button {
                         useDefaultAppFolder()
@@ -285,8 +298,7 @@ struct ContentView: View {
         if recentFiles.count > 10 {
             recentFiles = Array(recentFiles.prefix(10))
         }
-        let paths = recentFiles.map { $0.path }
-        UserDefaults.standard.set(paths, forKey: recentKey)
+        UserDefaults.standard.set(recentFiles.map { $0.path }, forKey: recentKey)
     }
 
     private func loadRecentFiles() {
@@ -426,25 +438,23 @@ struct ContentView: View {
     }
 }
 
-// MARK: - 編輯器容器（上方只有一小段標籤列，左邊回首頁）
+// MARK: - 編輯器容器（左右完全滿螢幕、上方標籤列、右上角匯出按鈕）
 struct EditorContainerView: View {
     @Binding var openTabs: [URL]
     @Binding var activeTab: URL?
     var onGoHome: () -> Void
     var onCloseTab: (URL) -> Void
+    var onShare: (URL) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            // 上方極簡標籤列
             HStack(spacing: 8) {
-                // 左邊：往上一頁（首頁）
                 Button(action: onGoHome) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
                         .frame(width: 34, height: 34)
                 }
 
-                // 標籤頁列表（可左右滑動切換）
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(openTabs, id: \.self) { tab in
@@ -481,6 +491,17 @@ struct EditorContainerView: View {
                     }
                     .padding(.vertical, 4)
                 }
+
+                // 右上角直接匯出 / 分享目前 TXT 檔案
+                if let current = activeTab {
+                    Button {
+                        onShare(current)
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(width: 34, height: 34)
+                    }
+                }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -488,17 +509,16 @@ struct EditorContainerView: View {
 
             Divider()
 
-            // 下方純文字編輯區
             if let currentURL = activeTab {
                 SimpleEditorView(fileURL: currentURL)
-                    .id(currentURL) // 切換標籤時強制重新載入該檔案
+                    .id(currentURL)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-// MARK: - 純文字編輯器（無 A+/A-，僅用雙指滑動縮放顯示層面）
+// MARK: - 純文字編輯器（完全滿版、雙指滑動縮放顯示層面）
 struct SimpleEditorView: View {
     let fileURL: URL
 
@@ -513,7 +533,7 @@ struct SimpleEditorView: View {
             GeometryReader { geo in
                 TextEditor(text: $text)
                     .font(.system(size: 18))
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 6)
                     .frame(
                         width: geo.size.width / zoomScale,
                         height: geo.size.height / zoomScale
@@ -537,6 +557,7 @@ struct SimpleEditorView: View {
                         saveFile()
                     }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
 
             Divider()
@@ -555,9 +576,7 @@ struct SimpleEditorView: View {
             .background(Color(uiColor: .secondarySystemBackground))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            loadFile()
-        }
+        .onAppear { loadFile() }
     }
 
     private func loadFile() {
@@ -577,6 +596,19 @@ struct SimpleEditorView: View {
             saveStatus = "儲存失敗"
         }
     }
+}
+
+// MARK: - 系統分享/匯出視窗
+extension URL: Identifiable {
+    public var id: String { path }
+}
+
+struct ShareSheet: UIViewControllerRepresentable {
+    var items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - UIKit 資料夾選擇器
