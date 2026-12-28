@@ -1,0 +1,19 @@
+name: NovelPad
+options:
+  bundleIdPrefix: com.novelpad
+targets:
+  NovelPad:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - NovelPad
+    info:
+      path: NovelPad/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.novelpad.editor
+        INFOPLIST_FILE: NovelPad/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
