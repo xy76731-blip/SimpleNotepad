@@ -2,475 +2,56 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
-struct ContentView: View {
-    @State private var rootURL: URL
-    @State private var currentURL: URL
-    @State private var items: [URL] = []
-    @State private var recentFiles: [URL] = []
-    @State private var openTabs: [URL] = []
-    @State private var activeTab: URL? = nil
+// 單一分頁的資料結構
+struct NotepadTab: Identifiable, Equatable {
+    let id = UUID()
+    var title: String
+    var fileURL: URL?          // nil 代表尚未存檔的新建檔案
+    var text: String
+    var savedText: String      // 用來比對是否有未儲存的修改
 
-    @State private var showSettings = false
-    @State private var showFolderPicker = false
-    @State private var showNewFileAlert = false
-    @State private var showNewFolderAlert = false
-    @State private var shareURL: URL? = nil
-    @State private var newItemName = ""
-    @State private var errorMessage: String?
-
-    private let bookmarkKey = "SavedFolderBookmark"
-    private let recentKey = "RecentOpenedFiles"
-
-    init() {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        _rootURL = State(initialValue: docs)
-        _currentURL = State(initialValue: docs)
-    }
-
-    var body: some View {
-        Group {
-            if activeTab != nil {
-                EditorContainerView(
-                    openTabs: $openTabs,
-                    activeTab: $activeTab,
-                    onGoHome: { activeTab = nil },
-                    onCloseTab: { url in closeTab(url) },
-                    onShare: { url in shareURL = url }
-                )
-            } else {
-                homeView
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
-        .sheet(isPresented: $showFolderPicker) {
-            FolderPicker { url in
-                handleFolderSelection(url)
-            }
-            .ignoresSafeArea()
-        }
-        .sheet(isPresented: $showSettings) {
-            settingsSheet
-        }
-        .sheet(item: $shareURL) { url in
-            ShareSheet(items: [url])
-        }
-        .alert("新增 TXT 檔案", isPresented: $showNewFileAlert) {
-            TextField("檔名（免打 .txt）", text: $newItemName)
-            Button("建立") { createNewFile() }
-            Button("取消", role: .cancel) {}
-        }
-        .alert("新增資料夾", isPresented: $showNewFolderAlert) {
-            TextField("資料夾名稱", text: $newItemName)
-            Button("建立") { createNewFolder() }
-            Button("取消", role: .cancel) {}
-        }
-        .alert("提示", isPresented: Binding(
-            get: { errorMessage != nil },
-            set: { if !$0 { errorMessage = nil } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
-        }
-        .onAppear {
-            restoreFolderBookmark()
-            loadRecentFiles()
-            loadItems()
-        }
-    }
-
-    // MARK: - 首頁畫面（改為 plain 滿版列表，橫向不留左右大邊距）
-    private var homeView: some View {
-        NavigationStack {
-            List {
-                Section(header: Text("最近開啟過的檔案")) {
-                    if recentFiles.isEmpty {
-                        Text("尚未開啟過任何 TXT 檔案")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    } else {
-                        ForEach(recentFiles, id: \.self) { url in
-                            HStack {
-                                Button {
-                                    openFile(url)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "clock")
-                                            .foregroundColor(.orange)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(url.lastPathComponent)
-                                                .foregroundColor(.primary)
-                                                .lineLimit(1)
-                                            Text(url.deletingLastPathComponent().lastPathComponent)
-                                                .font(.caption2)
-                                                .foregroundColor(.secondary)
-                                        }
-                                        Spacer()
-                                    }
-                                }
-                                .buttonStyle(.plain)
-
-                                Button {
-                                    shareURL = url
-                                } label: {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .foregroundColor(.blue)
-                                        .padding(.horizontal, 8)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-
-                Section(header: HStack {
-                    if currentURL != rootURL {
-                        Button {
-                            goUpOneLevel()
-                        } label: {
-                            Image(systemName: "arrow.up.left")
-                        }
-                        .padding(.trailing, 4)
-                    }
-                    Text(displayPath)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                }) {
-                    if items.isEmpty {
-                        Text("此資料夾目前是空的")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    } else {
-                        ForEach(items, id: \.self) { url in
-                            if isDirectory(url) {
-                                Button {
-                                    currentURL = url
-                                    loadItems()
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "folder.fill")
-                                            .foregroundColor(.orange)
-                                        Text(url.lastPathComponent)
-                                            .foregroundColor(.primary)
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-                            } else {
-                                HStack {
-                                    Button {
-                                        openFile(url)
-                                    } label: {
-                                        HStack(spacing: 12) {
-                                            Image(systemName: "doc.text")
-                                                .foregroundColor(.blue)
-                                            Text(url.lastPathComponent)
-                                                .foregroundColor(.primary)
-                                            Spacer()
-                                        }
-                                    }
-                                    .buttonStyle(.plain)
-
-                                    Button {
-                                        shareURL = url
-                                    } label: {
-                                        Image(systemName: "square.and.arrow.up")
-                                            .foregroundColor(.blue)
-                                            .padding(.horizontal, 8)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        .onDelete(perform: deleteItems)
-                    }
-                }
-            }
-            .listStyle(.plain)
-            .refreshable {
-                loadItems()
-            }
-            .navigationTitle("小說記事本")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Menu {
-                        Button {
-                            newItemName = ""
-                            showNewFileAlert = true
-                        } label: {
-                            Label("新增 TXT 檔案", systemImage: "doc.badge.plus")
-                        }
-                        Button {
-                            newItemName = ""
-                            showNewFolderAlert = true
-                        } label: {
-                            Label("新增資料夾", systemImage: "folder.badge.plus")
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                }
-
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - 設定視窗
-    private var settingsSheet: some View {
-        NavigationStack {
-            Form {
-                Section(header: Text("程式資料夾設定")) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("目前根目錄")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Text(rootURL.path)
-                            .font(.footnote)
-                            .foregroundColor(.primary)
-                    }
-                    Button {
-                        showSettings = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                            showFolderPicker = true
-                        }
-                    } label: {
-                        Label("變更程式資料夾（如 iCloud 雲端硬碟）", systemImage: "folder.badge.gearshape")
-                    }
-                    Button {
-                        useDefaultAppFolder()
-                        showSettings = false
-                    } label: {
-                        Label("重設為 App 內建資料夾", systemImage: "house")
-                    }
-                }
-
-                Section(header: Text("紀錄")) {
-                    Button(role: .destructive) {
-                        recentFiles.removeAll()
-                        UserDefaults.standard.removeObject(forKey: recentKey)
-                    } label: {
-                        Label("清除最近開啟紀錄", systemImage: "trash")
-                    }
-                }
-            }
-            .navigationTitle("設定")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("完成") {
-                        showSettings = false
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - 檔案與標籤操作
-    private func openFile(_ url: URL) {
-        if !openTabs.contains(url) {
-            openTabs.append(url)
-        }
-        activeTab = url
-        addToRecent(url)
-    }
-
-    private func closeTab(_ url: URL) {
-        openTabs.removeAll { $0 == url }
-        if activeTab == url {
-            activeTab = openTabs.last
-        }
-    }
-
-    private func addToRecent(_ url: URL) {
-        recentFiles.removeAll { $0 == url }
-        recentFiles.insert(url, at: 0)
-        if recentFiles.count > 10 {
-            recentFiles = Array(recentFiles.prefix(10))
-        }
-        UserDefaults.standard.set(recentFiles.map { $0.path }, forKey: recentKey)
-    }
-
-    private func loadRecentFiles() {
-        if let paths = UserDefaults.standard.stringArray(forKey: recentKey) {
-            recentFiles = paths
-                .map { URL(fileURLWithPath: $0) }
-                .filter { FileManager.default.fileExists(atPath: $0.path) }
-        }
-    }
-
-    private var displayPath: String {
-        let rootPath = rootURL.path
-        let currPath = currentURL.path
-        if currPath == rootPath {
-            return "資料夾：\(rootURL.lastPathComponent)"
-        }
-        let relative = currPath.replacingOccurrences(of: rootPath, with: "")
-        return "\(rootURL.lastPathComponent)\(relative)"
-    }
-
-    private func isDirectory(_ url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-    }
-
-    private func goUpOneLevel() {
-        let parent = currentURL.deletingLastPathComponent()
-        if parent.path.hasPrefix(rootURL.path) {
-            currentURL = parent
-            loadItems()
-        }
-    }
-
-    private func useDefaultAppFolder() {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        UserDefaults.standard.removeObject(forKey: bookmarkKey)
-        rootURL = docs
-        currentURL = docs
-        loadItems()
-    }
-
-    private func handleFolderSelection(_ url: URL) {
-        _ = url.startAccessingSecurityScopedResource()
-        saveBookmark(for: url)
-        rootURL = url
-        currentURL = url
-        loadItems()
-    }
-
-    private func saveBookmark(for url: URL) {
-        if let data = try? url.bookmarkData(
-            options: .minimalBookmark,
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        ) {
-            UserDefaults.standard.set(data, forKey: bookmarkKey)
-        }
-    }
-
-    private func restoreFolderBookmark() {
-        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
-        var isStale = false
-        if let url = try? URL(
-            resolvingBookmarkData: data,
-            options: [],
-            relativeTo: nil,
-            bookmarkDataIsStale: &isStale
-        ) {
-            if url.startAccessingSecurityScopedResource() {
-                rootURL = url
-                currentURL = url
-            }
-        }
-    }
-
-    private func loadItems() {
-        do {
-            let contents = try FileManager.default.contentsOfDirectory(
-                at: currentURL,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            )
-            items = contents
-                .filter { isDirectory($0) || $0.pathExtension.lowercased() == "txt" }
-                .sorted { a, b in
-                    let dirA = isDirectory(a)
-                    let dirB = isDirectory(b)
-                    if dirA != dirB { return dirA && !dirB }
-                    return a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedAscending
-                }
-        } catch {
-            errorMessage = "無法讀取資料夾：\(error.localizedDescription)"
-        }
-    }
-
-    private func createNewFile() {
-        let trimmed = newItemName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let fileName = trimmed.lowercased().hasSuffix(".txt") ? trimmed : "\(trimmed).txt"
-        let newURL = currentURL.appendingPathComponent(fileName)
-
-        if !FileManager.default.fileExists(atPath: newURL.path) {
-            do {
-                try "".write(to: newURL, atomically: true, encoding: .utf8)
-                loadItems()
-                openFile(newURL)
-            } catch {
-                errorMessage = "建立檔案失敗：\(error.localizedDescription)"
-            }
-        } else {
-            errorMessage = "檔案已存在"
-        }
-    }
-
-    private func createNewFolder() {
-        let trimmed = newItemName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let newURL = currentURL.appendingPathComponent(trimmed)
-
-        if !FileManager.default.fileExists(atPath: newURL.path) {
-            do {
-                try FileManager.default.createDirectory(at: newURL, withIntermediateDirectories: true)
-                loadItems()
-            } catch {
-                errorMessage = "建立資料夾失敗：\(error.localizedDescription)"
-            }
-        } else {
-            errorMessage = "資料夾已存在"
-        }
-    }
-
-    private func deleteItems(at offsets: IndexSet) {
-        for index in offsets {
-            let url = items[index]
-            try? FileManager.default.removeItem(at: url)
-        }
-        loadItems()
+    var isModified: Bool {
+        text != savedText
     }
 }
 
-// MARK: - 編輯器容器（左右完全滿螢幕、上方標籤列、右上角匯出按鈕）
-struct EditorContainerView: View {
-    @Binding var openTabs: [URL]
-    @Binding var activeTab: URL?
-    var onGoHome: () -> Void
-    var onCloseTab: (URL) -> Void
-    var onShare: (URL) -> Void
+struct ContentView: View {
+    @State private var tabs: [NotepadTab] = [
+        NotepadTab(title: "未命名", fileURL: nil, text: "", savedText: "")
+    ]
+    @State private var activeTabID: UUID?
+
+    @State private var showOpenPicker = false
+    @State private var showSavePicker = false
+    @State private var tabPendingClose: NotepadTab?
+    @State private var showCloseConfirm = false
+    @State private var errorMessage: String?
+
+    @State private var zoomScale: CGFloat = 1.0
+    @State private var lastScale: CGFloat = 1.0
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button(action: onGoHome) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 34, height: 34)
-                }
-
+            // MARK: - 上方分頁列（仿 Windows 記事本）
+            HStack(spacing: 6) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(openTabs, id: \.self) { tab in
-                            let isSelected = (tab == activeTab)
+                    HStack(spacing: 4) {
+                        ForEach(tabs) { tab in
+                            let isSelected = (tab.id == currentTabID)
                             HStack(spacing: 6) {
-                                Text(tab.deletingPathExtension().lastPathComponent)
-                                    .font(.caption)
-                                    .fontWeight(isSelected ? .semibold : .regular)
+                                Text(tab.isModified ? "● \(tab.title)" : tab.title)
+                                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                                     .lineLimit(1)
+
                                 Button {
-                                    onCloseTab(tab)
+                                    requestCloseTab(tab)
                                 } label: {
                                     Image(systemName: "xmark")
-                                        .font(.system(size: 9, weight: .bold))
+                                        .font(.system(size: 10, weight: .bold))
                                         .foregroundColor(.secondary)
+                                        .padding(2)
                                 }
+                                .buttonStyle(.plain)
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
@@ -479,28 +60,52 @@ struct EditorContainerView: View {
                                     ? Color(uiColor: .systemBackground)
                                     : Color(uiColor: .tertiarySystemFill)
                             )
-                            .cornerRadius(8)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(isSelected ? Color.accentColor.opacity(0.5) : Color.clear, lineWidth: 1)
-                            )
+                            .cornerRadius(6)
                             .onTapGesture {
-                                activeTab = tab
+                                activeTabID = tab.id
                             }
                         }
                     }
                     .padding(.vertical, 4)
                 }
 
-                // 右上角直接匯出 / 分享目前 TXT 檔案
-                if let current = activeTab {
+                // 存檔按鈕（新建的「未命名」會讓你選存放位置）
+                Button {
+                    saveCurrentTab()
+                } label: {
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.system(size: 16, weight: .medium))
+                        .frame(width: 34, height: 34)
+                }
+
+                // 瀏覽本機檔案（下載、我的 iPad、iCloud）
+                Button {
+                    showOpenPicker = true
+                } label: {
+                    Image(systemName: "folder")
+                        .font(.system(size: 16, weight: .medium))
+                        .frame(width: 34, height: 34)
+                }
+
+                // 右上角 +（建立新空白分頁，或選擇開啟本機檔案）
+                Menu {
                     Button {
-                        onShare(current)
+                        createNewTab()
                     } label: {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(width: 34, height: 34)
+                        Label("建立新檔案", systemImage: "doc.badge.plus")
                     }
+                    Button {
+                        showOpenPicker = true
+                    } label: {
+                        Label("瀏覽本機檔案…", systemImage: "folder")
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 34, height: 34)
+                } primaryAction: {
+                    // 直接點一下 + 就建立新空白分頁
+                    createNewTab()
                 }
             }
             .padding(.horizontal, 8)
@@ -509,29 +114,16 @@ struct EditorContainerView: View {
 
             Divider()
 
-            if let currentURL = activeTab {
-                SimpleEditorView(fileURL: currentURL)
-                    .id(currentURL)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-// MARK: - 純文字編輯器（完全滿版、雙指滑動縮放顯示層面）
-struct SimpleEditorView: View {
-    let fileURL: URL
-
-    @State private var text: String = ""
-    @State private var zoomScale: CGFloat = 1.0
-    @State private var lastScale: CGFloat = 1.0
-    @State private var isLoaded = false
-    @State private var saveStatus = "已儲存"
-
-    var body: some View {
-        VStack(spacing: 0) {
-            GeometryReader { geo in
-                TextEditor(text: $text)
+            // MARK: - 主編輯區（橫向左右完全滿螢幕）
+            if let index = activeTabIndex {
+                GeometryReader { geo in
+                    TextEditor(text: Binding(
+                        get: { tabs[index].text },
+                        set: { newValue in
+                            tabs[index].text = newValue
+                            autoSaveIfLinked(at: index)
+                        }
+                    ))
                     .font(.system(size: 18))
                     .padding(.horizontal, 6)
                     .frame(
@@ -552,71 +144,197 @@ struct SimpleEditorView: View {
                                 lastScale = 1.0
                             }
                     )
-                    .onChange(of: text) { _ in
-                        guard isLoaded else { return }
-                        saveFile()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+
+                Divider()
+
+                // MARK: - 底部狀態列
+                HStack {
+                    Text("字數：\(tabs[index].text.count)")
+                    Spacer()
+                    Text("顯示比例：\(Int(zoomScale * 100))%")
+                    Spacer()
+                    if tabs[index].fileURL == nil {
+                        Text(tabs[index].isModified ? "未儲存（點存檔選擇位置）" : "新檔案")
+                            .foregroundColor(.secondary)
+                    } else {
+                        Text(tabs[index].isModified ? "未儲存" : "已儲存")
+                            .foregroundColor(tabs[index].isModified ? .orange : .secondary)
                     }
+                }
+                .font(.caption2)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(Color(uiColor: .secondarySystemBackground))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-
-            Divider()
-
-            HStack {
-                Text("字數：\(text.count)")
-                Spacer()
-                Text("顯示比例：\(Int(zoomScale * 100))%")
-                Spacer()
-                Text(saveStatus)
-                    .foregroundColor(saveStatus == "已儲存" ? .secondary : .red)
-            }
-            .font(.caption2)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Color(uiColor: .secondarySystemBackground))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { loadFile() }
-    }
-
-    private func loadFile() {
-        if let content = try? String(contentsOf: fileURL, encoding: .utf8) {
-            text = content
-        } else if let content = try? String(contentsOf: fileURL) {
-            text = content
+        .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+        .onAppear {
+            if activeTabID == nil {
+                activeTabID = tabs.first?.id
+            }
         }
-        isLoaded = true
+        // 瀏覽本機檔案（下載、我的 iPad、iCloud）
+        .sheet(isPresented: $showOpenPicker) {
+            OpenFilePicker { url in
+                openFile(url)
+            }
+            .ignoresSafeArea()
+        }
+        // 新檔案「另存新檔」到本機位置
+        .sheet(isPresented: $showSavePicker) {
+            if let index = activeTabIndex {
+                SaveFilePicker(
+                    suggestedName: tabs[index].title.hasSuffix(".txt")
+                        ? tabs[index].title
+                        : "\(tabs[index].title).txt",
+                    content: tabs[index].text
+                ) { savedURL in
+                    tabs[index].fileURL = savedURL
+                    tabs[index].title = savedURL.lastPathComponent
+                    tabs[index].savedText = tabs[index].text
+                    // 如果是因為按下關閉才觸發存檔，存完就自動關掉
+                    if tabPendingClose?.id == tabs[index].id {
+                        closeTabImmediately(tabs[index])
+                    }
+                }
+                .ignoresSafeArea()
+            }
+        }
+        // 只有在「未儲存」時才詢問是否關閉
+        .alert("尚未儲存", isPresented: $showCloseConfirm, presenting: tabPendingClose) { tab in
+            Button("儲存") {
+                activeTabID = tab.id
+                if let url = tab.fileURL {
+                    writeTabToFile(tabID: tab.id, url: url)
+                    closeTabImmediately(tab)
+                } else {
+                    showSavePicker = true
+                }
+            }
+            Button("不儲存並關閉", role: .destructive) {
+                closeTabImmediately(tab)
+            }
+            Button("取消", role: .cancel) {
+                tabPendingClose = nil
+            }
+        } message: { tab in
+            Text("「\(tab.title)」有尚未儲存的內容，要儲存嗎？")
+        }
+        .alert("錯誤", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
     }
 
-    private func saveFile() {
+    // MARK: - 輔助屬性
+    private var currentTabID: UUID? {
+        activeTabID ?? tabs.first?.id
+    }
+
+    private var activeTabIndex: Int? {
+        guard let id = currentTabID else { return nil }
+        return tabs.firstIndex(where: { $0.id == id })
+    }
+
+    // MARK: - 分頁與檔案操作
+    private func createNewTab() {
+        let newTab = NotepadTab(title: "未命名", fileURL: nil, text: "", savedText: "")
+        tabs.append(newTab)
+        activeTabID = newTab.id
+    }
+
+    private func requestCloseTab(_ tab: NotepadTab) {
+        // 已存檔（或完全沒修改）→ 直接關掉，不再詢問
+        if !tab.isModified {
+            closeTabImmediately(tab)
+        } else {
+            tabPendingClose = tab
+            showCloseConfirm = true
+        }
+    }
+
+    private func closeTabImmediately(_ tab: NotepadTab) {
+        tabs.removeAll { $0.id == tab.id }
+        tabPendingClose = nil
+        // 如果全關光了，自動補一個空白「未命名」（仿 Windows 記事本）
+        if tabs.isEmpty {
+            createNewTab()
+        } else if activeTabID == tab.id {
+            activeTabID = tabs.last?.id
+        }
+    }
+
+    private func openFile(_ url: URL) {
+        // 如果已經開著就切換過去
+        if let existing = tabs.first(where: { $0.fileURL == url }) {
+            activeTabID = existing.id
+            return
+        }
+
+        _ = url.startAccessingSecurityScopedResource()
+        let content: String
+        if let utf8 = try? String(contentsOf: url, encoding: .utf8) {
+            content = utf8
+        } else if let fallback = try? String(contentsOf: url) {
+            content = fallback
+        } else {
+            errorMessage = "無法讀取此檔案，請確認它是純文字檔。"
+            return
+        }
+
+        let newTab = NotepadTab(
+            title: url.lastPathComponent,
+            fileURL: url,
+            text: content,
+            savedText: content
+        )
+        tabs.append(newTab)
+        activeTabID = newTab.id
+    }
+
+    private func saveCurrentTab() {
+        guard let index = activeTabIndex else { return }
+        if let url = tabs[index].fileURL {
+            writeTabToFile(tabID: tabs[index].id, url: url)
+        } else {
+            showSavePicker = true
+        }
+    }
+
+    private func autoSaveIfLinked(at index: Int) {
+        guard let url = tabs[index].fileURL else { return }
+        writeTabToFile(tabID: tabs[index].id, url: url)
+    }
+
+    private func writeTabToFile(tabID: UUID, url: URL) {
+        guard let idx = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        _ = url.startAccessingSecurityScopedResource()
         do {
-            try text.write(to: fileURL, atomically: true, encoding: .utf8)
-            saveStatus = "已儲存"
+            try tabs[idx].text.write(to: url, atomically: true, encoding: .utf8)
+            tabs[idx].savedText = tabs[idx].text
         } catch {
-            saveStatus = "儲存失敗"
+            errorMessage = "儲存失敗：\(error.localizedDescription)"
         }
     }
 }
 
-// MARK: - 系統分享/匯出視窗
-extension URL: Identifiable {
-    public var id: String { path }
-}
-
-struct ShareSheet: UIViewControllerRepresentable {
-    var items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-}
-
-// MARK: - UIKit 資料夾選擇器
-struct FolderPicker: UIViewControllerRepresentable {
+// MARK: - 瀏覽本機檔案（支援 下載、我的 iPad、iCloud）
+struct OpenFilePicker: UIViewControllerRepresentable {
     var onPick: (URL) -> Void
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.plainText, .text, .data],
+            asCopy: false
+        )
         picker.allowsMultipleSelection = false
         picker.shouldShowFileExtensions = true
         picker.delegate = context.coordinator
@@ -634,6 +352,36 @@ struct FolderPicker: UIViewControllerRepresentable {
         init(onPick: @escaping (URL) -> Void) { self.onPick = onPick }
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
             if let url = urls.first { onPick(url) }
+        }
+    }
+}
+
+// MARK: - 另存新檔到本機任意位置（下載、我的 iPad、iCloud）
+struct SaveFilePicker: UIViewControllerRepresentable {
+    var suggestedName: String
+    var content: String
+    var onSave: (URL) -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(suggestedName)
+        try? content.write(to: tempURL, atomically: true, encoding: .utf8)
+        let picker = UIDocumentPickerViewController(forExporting: [tempURL], asCopy: true)
+        picker.shouldShowFileExtensions = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSave: onSave)
+    }
+
+    class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onSave: (URL) -> Void
+        init(onSave: @escaping (URL) -> Void) { self.onSave = onSave }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            if let url = urls.first { onSave(url) }
         }
     }
 }
