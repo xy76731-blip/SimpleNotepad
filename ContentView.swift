@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
+// 單一分頁資料
 struct NotepadTab: Identifiable, Equatable {
     let id = UUID()
     var title: String
@@ -14,14 +15,63 @@ struct NotepadTab: Identifiable, Equatable {
     }
 }
 
+// 顏色與主題儲存工具（讓設定在重開 App 後依然保留）
+extension Color {
+    init(hex: String) {
+        let hex = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: hex).scanHexInt64(&int)
+        let r, g, b: UInt64
+        switch hex.count {
+        case 6:
+            (r, g, b) = (int >> 16, int >> 8 & 0xFF, int & 0xFF)
+        default:
+            (r, g, b) = (255, 255, 255)
+        }
+        self.init(.sRGB, red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255, opacity: 1)
+    }
+
+    func toHex() -> String {
+        let uiColor = UIColor(self)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        uiColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return String(format: "%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
+    }
+}
+
+// iOS 26 液態玻璃風格按鈕
+struct LiquidGlassButtonStyle: ButtonStyle {
+    var tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .shadow(color: Color.black.opacity(0.08), radius: 4, x: 0, y: 2)
+            )
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(0.45), lineWidth: 0.8)
+            )
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
 struct ContentView: View {
     @State private var tabs: [NotepadTab] = [
-        NotepadTab(title: "未命名", fileURL: nil, text: "", savedText: "")
+        NotepadTab(title: "新檔案", fileURL: nil, text: "", savedText: "")
     ]
     @State private var activeTabID: UUID?
 
     @State private var showOpenPicker = false
     @State private var showSavePicker = false
+    @State private var showSettings = false
     @State private var tabPendingClose: NotepadTab?
     @State private var showCloseConfirm = false
     @State private var errorMessage: String?
@@ -29,90 +79,108 @@ struct ContentView: View {
     @State private var zoomScale: CGFloat = 1.0
     @State private var lastScale: CGFloat = 1.0
 
+    // 主題與顏色設定（自動儲存在 UserDefaults）
+    @AppStorage("themeBgHex") private var bgHex: String = "FFFFFF"
+    @AppStorage("themeTextHex") private var textHex: String = "1C1C1E"
+    @AppStorage("themeButtonHex") private var buttonHex: String = "007AFF"
+    @AppStorage("themeBarHex") private var barHex: String = "F2F2F7"
+
+    private var bgColor: Color { Color(hex: bgHex) }
+    private var textColor: Color { Color(hex: textHex) }
+    private var buttonColor: Color { Color(hex: buttonHex) }
+    private var barColor: Color { Color(hex: barHex) }
+
     var body: some View {
         VStack(spacing: 0) {
-            // 上方分頁列（仿 Windows 記事本）
-            HStack(spacing: 6) {
+            // MARK: - 上方單行控制列（左邊分頁 | 右邊 字數 + 匯出 匯入 設定）
+            HStack(spacing: 8) {
+                // 左側：分頁列
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 6) {
                         ForEach(tabs) { tab in
                             let isSelected = (tab.id == currentTabID)
                             HStack(spacing: 6) {
                                 Text(tab.isModified ? "● \(tab.title)" : tab.title)
                                     .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                                    .foregroundColor(isSelected ? buttonColor : textColor.opacity(0.7))
                                     .lineLimit(1)
 
                                 Button {
                                     requestCloseTab(tab)
                                 } label: {
                                     Image(systemName: "xmark")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(.secondary)
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundColor(textColor.opacity(0.5))
                                         .padding(2)
                                 }
                                 .buttonStyle(.plain)
                             }
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 12)
                             .padding(.vertical, 6)
                             .background(
-                                isSelected
-                                    ? Color(uiColor: .systemBackground)
-                                    : Color(uiColor: .tertiarySystemFill)
+                                Capsule()
+                                    .fill(isSelected ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(Color.clear))
                             )
-                            .cornerRadius(6)
+                            .overlay(
+                                Capsule()
+                                    .stroke(isSelected ? buttonColor.opacity(0.45) : textColor.opacity(0.15), lineWidth: 0.8)
+                            )
                             .onTapGesture {
                                 activeTabID = tab.id
                             }
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 2)
                 }
 
-                // 存檔 / 另存新檔
+                // 右側：字數 +（純圖示不顯示文字） 匯出 匯入 設定
+                if let index = activeTabIndex {
+                    Text("\(tabs[index].text.count) 字")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(textColor.opacity(0.65))
+                        .padding(.horizontal, 4)
+                }
+
+                // + 建立新檔案（純圖示，不顯示文字）
+                Button {
+                    createNewTab()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .bold))
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: buttonColor))
+
+                // 匯出（儲存 / 另存新檔）
                 Button {
                     saveCurrentTab()
                 } label: {
-                    Image(systemName: "square.and.arrow.down")
-                        .font(.system(size: 16, weight: .medium))
-                        .frame(width: 34, height: 34)
+                    Text("匯出")
                 }
+                .buttonStyle(LiquidGlassButtonStyle(tint: buttonColor))
 
-                // 瀏覽本機檔案（下載、我的 iPad、iCloud）
+                // 匯入（瀏覽本機檔案）
                 Button {
                     showOpenPicker = true
                 } label: {
-                    Image(systemName: "folder")
-                        .font(.system(size: 16, weight: .medium))
-                        .frame(width: 34, height: 34)
+                    Text("匯入")
                 }
+                .buttonStyle(LiquidGlassButtonStyle(tint: buttonColor))
 
-                // 右上角 +（建立新空白分頁或瀏覽本機檔案）
-                Menu {
-                    Button {
-                        createNewTab()
-                    } label: {
-                        Label("建立新檔案", systemImage: "doc.badge.plus")
-                    }
-                    Button {
-                        showOpenPicker = true
-                    } label: {
-                        Label("瀏覽本機檔案…", systemImage: "folder")
-                    }
+                // 設定（調整顏色與主題）
+                Button {
+                    showSettings = true
                 } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 18, weight: .semibold))
-                        .frame(width: 34, height: 34)
-                } primaryAction: {
-                    createNewTab()
+                    Text("設定")
                 }
+                .buttonStyle(LiquidGlassButtonStyle(tint: buttonColor))
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Color(uiColor: .secondarySystemBackground))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(barColor.opacity(0.92))
 
             Divider()
 
-            // 主編輯區
+            // MARK: - 下方 100% 完全顯示文字編輯區
             if let index = activeTabIndex {
                 GeometryReader { geo in
                     TextEditor(text: Binding(
@@ -123,14 +191,16 @@ struct ContentView: View {
                         }
                     ))
                     .font(.system(size: 18))
-                    .padding(.horizontal, 6)
+                    .foregroundColor(textColor)
+                    .tint(buttonColor)
+                    .padding(.horizontal, 8)
                     .frame(
                         width: geo.size.width / zoomScale,
                         height: geo.size.height / zoomScale
                     )
                     .scaleEffect(zoomScale, anchor: .topLeading)
                     .scrollContentBackground(.hidden)
-                    .background(Color(uiColor: .systemBackground))
+                    .background(bgColor)
                     .gesture(
                         MagnificationGesture()
                             .onChanged { value in
@@ -145,29 +215,9 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
-
-                Divider()
-
-                // 底部狀態列
-                HStack {
-                    Text("字數：\(tabs[index].text.count)")
-                    Spacer()
-                    Text("顯示比例：\(Int(zoomScale * 100))%")
-                    Spacer()
-                    if tabs[index].fileURL == nil {
-                        Text(tabs[index].isModified ? "未儲存（點存檔選擇位置）" : "新檔案")
-                            .foregroundColor(.secondary)
-                    } else {
-                        Text(tabs[index].isModified ? "未儲存" : "已儲存")
-                            .foregroundColor(tabs[index].isModified ? .orange : .secondary)
-                    }
-                }
-                .font(.caption2)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(Color(uiColor: .secondarySystemBackground))
             }
         }
+        .background(bgColor)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .statusBarHidden(true)
@@ -177,6 +227,9 @@ struct ContentView: View {
             if activeTabID == nil {
                 activeTabID = tabs.first?.id
             }
+        }
+        .sheet(isPresented: $showSettings) {
+            settingsSheet
         }
         .sheet(isPresented: $showOpenPicker) {
             OpenFilePicker { url in
@@ -203,7 +256,7 @@ struct ContentView: View {
             }
         }
         .alert("尚未儲存", isPresented: $showCloseConfirm, presenting: tabPendingClose) { tab in
-            Button("儲存") {
+            Button("匯出儲存") {
                 activeTabID = tab.id
                 if let url = tab.fileURL {
                     writeTabToFile(tabID: tab.id, url: url)
@@ -231,6 +284,64 @@ struct ContentView: View {
         }
     }
 
+    // MARK: - 設定視窗（主題與顏色）
+    private var settingsSheet: some View {
+        NavigationStack {
+            Form {
+                Section(header: Text("快速主題")) {
+                    Button("預設亮白") {
+                        applyTheme(bg: "FFFFFF", text: "1C1C1E", btn: "007AFF", bar: "F2F2F7")
+                    }
+                    Button("護眼米黃") {
+                        applyTheme(bg: "FBF5E6", text: "3B3226", btn: "A67C52", bar: "EFE5CE")
+                    }
+                    Button("夜間深黑") {
+                        applyTheme(bg: "121212", text: "E5E5EA", btn: "64D2FF", bar: "1C1C1E")
+                    }
+                    Button("深藍夜讀") {
+                        applyTheme(bg: "0F172A", text: "E2E8F0", btn: "38BDF8", bar: "1E293B")
+                    }
+                }
+
+                Section(header: Text("自訂顏色")) {
+                    ColorPicker("編輯區背景顏色", selection: Binding(
+                        get: { bgColor },
+                        set: { bgHex = $0.toHex() }
+                    ))
+                    ColorPicker("文字顏色", selection: Binding(
+                        get: { textColor },
+                        set: { textHex = $0.toHex() }
+                    ))
+                    ColorPicker("按鈕文字 / 圖示顏色", selection: Binding(
+                        get: { buttonColor },
+                        set: { buttonHex = $0.toHex() }
+                    ))
+                    ColorPicker("上方分頁列背景顏色", selection: Binding(
+                        get: { barColor },
+                        set: { barHex = $0.toHex() }
+                    ))
+                }
+            }
+            .navigationTitle("主題與顏色設定")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("完成") {
+                        showSettings = false
+                    }
+                }
+            }
+        }
+    }
+
+    private func applyTheme(bg: String, text: String, btn: String, bar: String) {
+        bgHex = bg
+        textHex = text
+        buttonHex = btn
+        barHex = bar
+    }
+
+    // MARK: - 分頁與檔案操作
     private var currentTabID: UUID? {
         activeTabID ?? tabs.first?.id
     }
@@ -241,7 +352,7 @@ struct ContentView: View {
     }
 
     private func createNewTab() {
-        let newTab = NotepadTab(title: "未命名", fileURL: nil, text: "", savedText: "")
+        let newTab = NotepadTab(title: "新檔案", fileURL: nil, text: "", savedText: "")
         tabs.append(newTab)
         activeTabID = newTab.id
     }
