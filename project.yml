@@ -1,22 +1,21 @@
-name: NotepadIOS
+name: NovelPad
 options:
-  bundleIdPrefix: com.example
-  deploymentTarget:
-    iOS: "16.0"
+  bundleIdPrefix: com.novelpad
 targets:
-  NotepadIOS:
+  NovelPad:
     type: application
     platform: iOS
+    deploymentTarget: "16.0"
     sources:
-      - NotepadIOS
+      - NovelPad
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.NotepadIOS
-        PRODUCT_NAME: Notepad
-        SWIFT_VERSION: 5.0
-        TARGETED_DEVICE_FAMILY: "1,2"
-        INFOPLIST_KEY_CFBundleDisplayName: 記事本
-        INFOPLIST_KEY_UIFileSharingEnabled: YES
-        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.novelpad.editor
+        INFOPLIST_FILE: NovelPad/Info.plist
         GENERATE_INFOPLIST_FILE: YES
-        CODE_SIGN_STYLE: Automatic
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
+        INFOPLIST_KEY_UIStatusBarHidden: YES
+        INFOPLIST_KEY_CFBundleDisplayName: 小說記事本
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
