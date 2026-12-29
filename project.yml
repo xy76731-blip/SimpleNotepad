@@ -15,6 +15,5 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.novelpad.editor
         INFOPLIST_FILE: NovelPad/Info.plist
         GENERATE_INFOPLIST_FILE: false
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
