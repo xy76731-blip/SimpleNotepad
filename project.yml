@@ -12,6 +12,7 @@ targets:
           - ".github/**"
           - "project.yml"
           - "README.md"
+          - "*.plist"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.novelpad.editor
