@@ -47,16 +47,26 @@ struct LiquidGlassButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 13, weight: .semibold))
             .foregroundColor(tint)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 11)
             .padding(.vertical, 6)
             .background(
                 Capsule()
                     .fill(.ultraThinMaterial)
-                    .shadow(color: Color.black.opacity(0.08), radius: 4, x: 0, y: 2)
+                    .shadow(color: Color.black.opacity(0.08), radius: 5, x: 0, y: 2)
             )
             .overlay(
                 Capsule()
-                    .stroke(Color.white.opacity(0.45), lineWidth: 0.8)
+                    .stroke(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.65),
+                                Color.white.opacity(0.15)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.9
+                    )
             )
             .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
             .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
@@ -92,7 +102,7 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // MARK: - 上方單行控制列（左邊分頁 | 右邊 字數 + 匯出 匯入 設定）
+            // MARK: - 上方單行控制列（磨砂漸層底色）
             HStack(spacing: 8) {
                 // 左側：分頁列
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -175,46 +185,88 @@ struct ContentView: View {
                 .buttonStyle(LiquidGlassButtonStyle(tint: buttonColor))
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(barColor.opacity(0.92))
-
-            Divider()
-
-            // MARK: - 下方 100% 完全顯示文字編輯區
-            if let index = activeTabIndex {
-                GeometryReader { geo in
-                    TextEditor(text: Binding(
-                        get: { tabs[index].text },
-                        set: { newValue in
-                            tabs[index].text = newValue
-                            autoSaveIfLinked(at: index)
-                        }
-                    ))
-                    .font(.system(size: 18))
-                    .foregroundColor(textColor)
-                    .tint(buttonColor)
-                    .padding(.horizontal, 8)
-                    .frame(
-                        width: geo.size.width / zoomScale,
-                        height: geo.size.height / zoomScale
-                    )
-                    .scaleEffect(zoomScale, anchor: .topLeading)
-                    .scrollContentBackground(.hidden)
-                    .background(bgColor)
-                    .gesture(
-                        MagnificationGesture()
-                            .onChanged { value in
-                                let delta = value / lastScale
-                                lastScale = value
-                                zoomScale = min(max(zoomScale * delta, 0.7), 2.5)
-                            }
-                            .onEnded { _ in
-                                lastScale = 1.0
-                            }
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+            .background(
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    LinearGradient(
+                        colors: [
+                            barColor.opacity(0.95),
+                            barColor.opacity(0.75)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
+            )
+            .overlay(
+                Rectangle()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.35),
+                                Color.black.opacity(0.06)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(height: 0.6),
+                alignment: .bottom
+            )
+
+            // MARK: - 磨砂漸層過渡區（讓上方列與下方文字有柔化層次區隔）
+            ZStack(alignment: .top) {
+                if let index = activeTabIndex {
+                    GeometryReader { geo in
+                        TextEditor(text: Binding(
+                            get: { tabs[index].text },
+                            set: { newValue in
+                                tabs[index].text = newValue
+                                autoSaveIfLinked(at: index)
+                            }
+                        ))
+                        .font(.system(size: 18))
+                        .foregroundColor(textColor)
+                        .tint(buttonColor)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 10)
+                        .frame(
+                            width: geo.size.width / zoomScale,
+                            height: geo.size.height / zoomScale
+                        )
+                        .scaleEffect(zoomScale, anchor: .topLeading)
+                        .scrollContentBackground(.hidden)
+                        .background(bgColor)
+                        .gesture(
+                            MagnificationGesture()
+                                .onChanged { value in
+                                    let delta = value / lastScale
+                                    lastScale = value
+                                    zoomScale = min(max(zoomScale * delta, 0.7), 2.5)
+                                }
+                                .onEnded { _ in
+                                    lastScale = 1.0
+                                }
+                        )
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                }
+
+                // 疊在文字區最上緣的磨砂漸層陰影（不擋觸控）
+                LinearGradient(
+                    colors: [
+                        barColor.opacity(0.55),
+                        barColor.opacity(0.18),
+                        bgColor.opacity(0.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 18)
+                .allowsHitTesting(false)
             }
         }
         .background(bgColor)
