@@ -171,7 +171,10 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+        .ignoresSafeArea() // 上下左右完全吃掉安全區域（包含狀態列與底部區域）
+        .statusBarHidden(true) // 隱藏上方時間、日期、電量狀態列
+        .persistentSystemOverlays(.hidden) // 隱藏下方小白條（那一條槓槓）
+        .defersSystemGestures(on: .all) // 防誤觸：需要滑動兩次才會觸發系統離開手勢
         .onAppear {
             if activeTabID == nil {
                 activeTabID = tabs.first?.id
