@@ -1,64 +1,41 @@
-name: Build Unsigned iOS IPA
+name: Build Unsigned IPA
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ main, master ]
-
-permissions:
-  contents: read
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
-      - name: Checkout source
+      - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Select Xcode
-        run: |
-          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-          xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Generate Xcode project
+      - name: Generate Xcode Project
         run: xcodegen generate
 
-      - name: Build app without code signing
+      - name: Build Unsigned .app
         run: |
-          set -euo pipefail
-          xcodebuild \
-            -project NotepadIOS.xcodeproj \
-            -scheme NotepadIOS \
+          xcodebuild build \
+            -project NovelPad.xcodeproj \
+            -scheme NovelPad \
             -configuration Release \
             -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            build
+            CODE_SIGN_IDENTITY=""
 
-      - name: Package unsigned IPA
+      - name: Package .ipa
         run: |
-          set -euo pipefail
-          APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Notepad.app"
-          test -d "$APP_PATH"
-          mkdir -p build/Payload
-          cp -R "$APP_PATH" build/Payload/
-          cd build
-          /usr/bin/zip -qry Notepad-unsigned.ipa Payload
-          cd ..
-          echo "Created unsigned IPA:"
-          ls -lh build/Notepad-unsigned.ipa
-          echo "This IPA is intentionally unsigned. Sign it during installation with a free Apple ID using a sideloading tool."
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/NovelPad.app Payload/
+          zip -r NovelPad-unsigned.ipa Payload
 
-      - name: Upload unsigned IPA
+      - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Notepad-Unsigned-IPA
-          path: build/Notepad-unsigned.ipa
-          if-no-files-found: error
-          retention-days: 14
+          name: NovelPad-unsigned-ipa
+          path: NovelPad-unsigned.ipa
